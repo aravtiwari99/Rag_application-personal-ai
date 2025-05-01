@@ -117,3 +117,5 @@ def get_pdf_page_image(filepath: str, page_number: int, highlight_text: str = No
     except Exception as e:
         raise Exception(f"Error getting PDF page image: {str(e)}")
 
+
+
