@@ -1,10 +1,13 @@
 from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 import os
-from pdf_processor import process_pdf, query_with_context
+import fitz  # PyMuPDF
+from pdf_processor import process_pdf, query_with_context, get_pdf_page, get_pdf_page_image
 from ollama_client import ask_ollama
 import asyncio
 from typing import Dict
+import json
 
 app = FastAPI()
 
@@ -76,6 +79,37 @@ async def stop_processing(request_id: str = Form(...)):
         return {"status": "stopped"}
     return {"status": "no_active_request"}
 
+@app.get("/get_pdf_page/{filename}/{page_number}")
+async def get_pdf_page_endpoint(filename: str, page_number: int):
+    try:
+        filepath = os.path.join(UPLOAD_DIR, filename)
+        if not os.path.exists(filepath):
+            return {"error": "PDF file not found"}
+        
+        text, total_pages = get_pdf_page(filepath, page_number)
+        return {
+            "text": text,
+            "page_number": page_number,
+            "total_pages": total_pages,
+            "file_name": filename
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+@app.get("/get_pdf_page_image/{filename}/{page_number}")
+async def get_pdf_page_image_endpoint(filename: str, page_number: int, highlight_text: str = None):
+    try:
+        filepath = os.path.join(UPLOAD_DIR, filename)
+        if not os.path.exists(filepath):
+            return {"error": "PDF file not found"}
+        
+        image_path, highlight_rects = get_pdf_page_image(filepath, page_number, highlight_text)
+        return FileResponse(image_path, media_type="image/png", headers={
+            "X-Highlight-Rects": json.dumps(highlight_rects)
+        })
+    except Exception as e:
+        return {"error": str(e)}
+
 async def process_question(question: str, request_id: str):
     try:
         answer_parts, refs = query_with_context(question)
@@ -88,10 +122,28 @@ async def process_question(question: str, request_id: str):
 
 async def process_ai_chat(message: str, request_id: str):
     try:
-        response_parts = ask_ollama("", message)
+        # Get response from Ollama
+        response = ask_ollama("", message)
+        
+        # Format the response parts
+        response_parts = []
+        for part in response:
+            if part["type"] == "theory":
+                response_parts.append({
+                    "type": "theory",
+                    "content": part["content"]
+                })
+            elif part["type"] == "code":
+                response_parts.append({
+                    "type": "code",
+                    "language": part["language"],
+                    "content": part["content"]
+                })
+        
         return response_parts
     except asyncio.CancelledError:
         raise
     except Exception as e:
         print(f"Error processing AI chat: {e}")
         raise
+
