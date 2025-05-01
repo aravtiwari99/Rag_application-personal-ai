@@ -1,5 +1,6 @@
 <template>
-  <div class="pdf-viewer" :class="{ 'dark-mode': isDarkMode }">
+  <div class="pdf-viewer" :class="{ 'dark-mode': isDarkMode }" :style="{ width: viewerWidth + 'px' }">
+    <div class="resize-handle" @mousedown="startResize"></div>
     <div class="pdf-header">
       <h2>{{ pdfData.file_name }}</h2>
       <div class="page-navigation">
@@ -38,7 +39,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, watch, nextTick, onUnmounted } from 'vue'
 import axios from 'axios'
 
 const props = defineProps({
@@ -75,6 +76,12 @@ const totalPages = ref(1)
 const pdfContent = ref(null)
 const highlightRects = ref([])
 const imageContainer = ref(null)
+
+// Add new refs for resizing
+const viewerWidth = ref(600) // Default width
+const isResizing = ref(false)
+const startX = ref(0)
+const startWidth = ref(0)
 
 // Split text into paragraphs for better display
 const paragraphs = computed(() => {
@@ -192,6 +199,24 @@ const handleImageLoad = async (event) => {
   }
 }
 
+// Add keyboard navigation
+const handleKeyDown = (event) => {
+  if (event.key === 'ArrowLeft') {
+    prevPage()
+  } else if (event.key === 'ArrowRight') {
+    nextPage()
+  }
+}
+
+// Add mouse wheel navigation
+const handleWheel = (event) => {
+  if (event.deltaY > 0) {
+    nextPage()
+  } else if (event.deltaY < 0) {
+    prevPage()
+  }
+}
+
 // Load data on mount
 onMounted(() => {
   console.log('PdfViewer mounted with props:', {
@@ -199,7 +224,40 @@ onMounted(() => {
     page_number: props.page_number
   })
   loadPdfData()
+  
+  // Add event listeners for keyboard and mouse wheel
+  window.addEventListener('keydown', handleKeyDown)
+  window.addEventListener('wheel', handleWheel)
 })
+
+// Clean up event listeners on unmount
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeyDown)
+  window.removeEventListener('wheel', handleWheel)
+})
+
+// Add resize handlers
+const startResize = (e) => {
+  isResizing.value = true
+  startX.value = e.clientX
+  startWidth.value = viewerWidth.value
+  document.addEventListener('mousemove', handleResize)
+  document.addEventListener('mouseup', stopResize)
+}
+
+const handleResize = (e) => {
+  if (!isResizing.value) return
+  
+  const deltaX = e.clientX - startX.value
+  const newWidth = Math.max(300, Math.min(1200, startWidth.value - deltaX))
+  viewerWidth.value = newWidth
+}
+
+const stopResize = () => {
+  isResizing.value = false
+  document.removeEventListener('mousemove', handleResize)
+  document.removeEventListener('mouseup', stopResize)
+}
 </script>
 
 <style scoped>
@@ -207,7 +265,6 @@ onMounted(() => {
   position: fixed;
   top: 0;
   right: 0;
-  width: 50%;
   height: 100vh;
   background-color: white;
   box-shadow: -2px 0 10px rgba(0, 0, 0, 0.1);
@@ -215,11 +272,31 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   transition: all 0.3s ease;
+  min-width: 300px;
+  max-width: 1200px;
 }
 
-.dark-mode.pdf-viewer {
-  background-color: #1a1a1a;
-  color: #ffffff;
+.resize-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background-color: rgba(0, 0, 0, 0.1);
+  cursor: ew-resize;
+  transition: background-color 0.2s;
+}
+
+.resize-handle:hover {
+  background-color: rgba(0, 0, 0, 0.2);
+}
+
+.dark-mode .resize-handle {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.dark-mode .resize-handle:hover {
+  background-color: rgba(255, 255, 255, 0.2);
 }
 
 .pdf-header {

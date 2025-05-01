@@ -195,18 +195,62 @@
               {{ ref }}
             </div>
           </div>
+          
+          <!-- Add thought process after bot message -->
+          <div v-if="msg.sender === 'bot' && isRequestInProgress && index === currentChat.messages.length - 1" class="thought-process-container">
+            <div class="thought-process">
+              <div class="thought-process-header">
+                <span>Thought Process</span>
+              </div>
+              <div class="thought-process-content">
+                <div v-for="(step, stepIndex) in visibleThoughtSteps" :key="stepIndex" class="thought-step">
+                  <div class="step-icon">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
+                    </svg>
+                  </div>
+                  <div class="step-text">{{ step }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         
-        <!-- Typing indicator -->
-        <div v-if="loading" class="typing-indicator">
-          <div class="typing-dot"></div>
-          <div class="typing-dot"></div>
-          <div class="typing-dot"></div>
+        <!-- Thought Process and Typing Indicator -->
+        <div v-if="loading" class="loading-container">
+          <!-- Thought Process -->
+          <div class="thought-process-container">
+            <div class="thought-process">
+              <div class="thought-process-header">
+                <span>Thought Process</span>
+              </div>
+              <div class="thought-process-content">
+                <div v-for="(step, stepIndex) in visibleThoughtSteps" :key="stepIndex" class="thought-step">
+                  <div class="step-icon">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
+                    </svg>
+                  </div>
+                  <div class="step-text">{{ step }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Typing indicator -->
+          <div class="typing-indicator">
+            <div class="typing-dot"></div>
+            <div class="typing-dot"></div>
+            <div class="typing-dot"></div>
+          </div>
         </div>
       </div>
 
       <!-- Floating input box - position changes based on whether it's first message -->
-      <div class="input-box" :class="{ 'centered-input': currentChat.messages.length === 0 }">
+      <div class="input-box" :class="{ 
+        'centered-input': true,
+        'has-messages': currentChat.messages.length > 0 
+      }">
         <input
           v-model="userInput"
           @keyup.enter="sendMessage"
@@ -447,8 +491,52 @@ const handleModeChange = () => {
   console.log(`Switched to ${chatMode.value} mode`)
 }
 
+// Add new refs for thought process
+const thoughtProcessSteps = ref([])
+
+// Add new ref for visible steps
+const visibleThoughtSteps = ref([])
+
+// Add new ref for generating response interval
+const generatingResponseInterval = ref(null)
+
+// Modify updateThoughtProcess function
+const updateThoughtProcess = async (steps) => {
+  thoughtProcessSteps.value = steps
+  visibleThoughtSteps.value = []
+  
+  // Show each step with a delay
+  for (const step of steps) {
+    await new Promise(resolve => setTimeout(resolve, 2000)) // 2 second delay between steps
+    visibleThoughtSteps.value.push(step)
+    
+    // If this is the last step and it's "Generating response...", start repeating it
+    if (step === "Generating response..." && steps.indexOf(step) === steps.length - 1) {
+      // Clear any existing interval
+      if (generatingResponseInterval.value) {
+        clearInterval(generatingResponseInterval.value)
+      }
+      
+      // Start new interval to add dots
+      let dots = 0
+      generatingResponseInterval.value = setInterval(() => {
+        dots = (dots + 1) % 4
+        const dotsText = '.'.repeat(dots)
+        visibleThoughtSteps.value[visibleThoughtSteps.value.length - 1] = `Generating response${dotsText}`
+      }, 500)
+    }
+  }
+}
+
+// Modify sendMessage function
 const sendMessage = async () => {
   if (!userInput.value.trim() || isRequestInProgress.value) return;
+
+  // Clear any existing interval
+  if (generatingResponseInterval.value) {
+    clearInterval(generatingResponseInterval.value)
+    generatingResponseInterval.value = null
+  }
 
   // If this is the first message in the chat, update the chat name
   if (currentChat.value.messages.length === 0) {
@@ -464,9 +552,24 @@ const sendMessage = async () => {
   loading.value = true;
   isRequestInProgress.value = true;
 
+  // Show initial thought process
+  await updateThoughtProcess([
+    "Processing your question...",
+    "Analyzing the context...",
+    chatMode.value === 'pdf' ? "Searching through PDF database..." : "Preparing AI response..."
+  ]);
+
   try {
     let response;
     if (chatMode.value === 'pdf') {
+      // Update thought process for PDF mode
+      await updateThoughtProcess([
+        "Question received",
+        "Searching through PDF database...",
+        "Analyzing relevant content...",
+        "Generating response..."
+      ]);
+      
       response = await axios.post('http://127.0.0.1:8000/ask/', new URLSearchParams({
         question: messageText,
         request_id: Date.now().toString()
@@ -476,6 +579,13 @@ const sendMessage = async () => {
         }
       })
     } else {
+      // Update thought process for AI mode
+      await updateThoughtProcess([
+        "Question received",
+        "Analyzing context...",
+        "Generating response..."
+      ]);
+      
       response = await axios.post('http://127.0.0.1:8000/chat_with_ai/', new URLSearchParams({
         message: messageText,
         request_id: Date.now().toString()
@@ -484,6 +594,12 @@ const sendMessage = async () => {
           'Content-Type': 'application/x-www-form-urlencoded'
         }
       })
+    }
+
+    // Clear the interval when response is received
+    if (generatingResponseInterval.value) {
+      clearInterval(generatingResponseInterval.value)
+      generatingResponseInterval.value = null
     }
 
     // Add the response to the chat
@@ -497,11 +613,11 @@ const sendMessage = async () => {
     
   } catch (error) {
     console.error('Error chatting:', error);
-    currentChat.value.messages.push({ 
-      sender: 'bot', 
-      text: "Sorry, I couldn't fetch a response.",
-      references: []
-    });
+    // Clear the interval on error
+    if (generatingResponseInterval.value) {
+      clearInterval(generatingResponseInterval.value)
+      generatingResponseInterval.value = null
+    }
   } finally {
     loading.value = false;
     isRequestInProgress.value = false;
@@ -1051,10 +1167,11 @@ const sendEditedMessage = async () => {
   position: relative;
   transition: margin-left 0.3s ease, background-color 0.3s ease;
   background-color: #f5f5f5;
-  max-height: 100vh;
+  height: 100vh;
   width: 100%;
-  max-width: 1000px;
-  margin: 0 auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .dark-mode .chat-container {
@@ -1064,6 +1181,7 @@ const sendEditedMessage = async () => {
 
 .full-width {
   margin-left: 0;
+  width: 100vw;
 }
 
 .messages {
@@ -1074,6 +1192,12 @@ const sendEditedMessage = async () => {
   display: flex;
   flex-direction: column;
   width: 100%;
+  height: 100vh;
+  margin: 0;
+  position: relative;
+  min-height: 100%;
+  padding-bottom: 200px;
+  padding-top: 20px; /* Reduced from 40px to 20px */
 }
 
 .dark-mode .messages {
@@ -1099,7 +1223,7 @@ const sendEditedMessage = async () => {
 }
 
 .message.user .text {
-  background: #0f120e;
+  background: #007bff;
   color: white;
   padding: 12px 16px;
   border-radius: 18px 18px 0 18px;
@@ -1118,8 +1242,8 @@ const sendEditedMessage = async () => {
 }
 
 .message.bot .text {
-  background: #110f0f;
-  color: white;
+  background: #f8f9fa;
+  color: #212529;
   padding: 12px 16px;
   border-radius: 18px 18px 18px 0;
   box-shadow: 0 1px 2px rgba(0,0,0,0.1);
@@ -1128,6 +1252,7 @@ const sendEditedMessage = async () => {
 
 .dark-mode .message.bot .text {
   background: #2d2d2d;
+  color: #ffffff;
 }
 
 .input-box {
@@ -1137,9 +1262,11 @@ const sendEditedMessage = async () => {
   background: white;
   transition: all 0.3s ease;
   width: 100%;
-  max-width: 800px;
-  margin: 0 auto;
+  margin: 0;
   position: relative;
+  height: 80px;
+  box-sizing: border-box;
+  z-index: 10;
 }
 
 .dark-mode .input-box {
@@ -1192,7 +1319,8 @@ const sendEditedMessage = async () => {
 }
 
 .dark-mode .input-box button {
-  background: #2d2d2d;
+  background: #4dabf7;
+  color: #1a1a1a;
 }
 
 .input-box button:hover {
@@ -1201,7 +1329,7 @@ const sendEditedMessage = async () => {
 }
 
 .dark-mode .input-box button:hover {
-  background: #404040;
+  background: #66b5f8;
 }
 
 .input-box button:disabled {
@@ -1211,7 +1339,8 @@ const sendEditedMessage = async () => {
 }
 
 .dark-mode .input-box button:disabled {
-  background: #444;
+  background: #404040;
+  color: #666;
 }
 
 .stop-button {
@@ -1220,11 +1349,16 @@ const sendEditedMessage = async () => {
 }
 
 .dark-mode .stop-button {
-  background: #dc3545 !important;
+  background: #ff6b6b !important;
+  color: #1a1a1a !important;
 }
 
 .stop-button:hover {
   background: #c82333 !important;
+}
+
+.dark-mode .stop-button:hover {
+  background: #ff8787 !important;
 }
 
 @keyframes pulse {
@@ -1258,7 +1392,7 @@ const sendEditedMessage = async () => {
   border-radius: 18px 18px 18px 0;
   box-shadow: 0 1px 2px rgba(0,0,0,0.1);
   max-width: 80px;
-  margin-bottom: 20px;
+  margin-left: 0;
 }
 
 .dark-mode .typing-indicator {
@@ -1295,6 +1429,7 @@ const sendEditedMessage = async () => {
   }
 }
 
+/* Update Source Styles */
 .sources {
   margin-top: 8px;
   font-size: 0.9em;
@@ -1305,9 +1440,11 @@ const sendEditedMessage = async () => {
   margin-right: 8px;
   padding: 4px 8px;
   background-color: rgba(0, 123, 255, 0.1);
+  color: #007bff;
   border-radius: 4px;
   cursor: pointer;
   transition: background-color 0.2s;
+  font-weight: 500;
 }
 
 .source:hover {
@@ -1316,6 +1453,7 @@ const sendEditedMessage = async () => {
 
 .dark-mode .source {
   background-color: rgba(0, 123, 255, 0.2);
+  color: #4dabf7;
 }
 
 .dark-mode .source:hover {
@@ -1403,12 +1541,20 @@ const sendEditedMessage = async () => {
 .welcome-message {
   text-align: center;
   padding: 20px;
-  margin-top: 10vh;
-  animation: fadeIn 0.5s ease;
-  width: 100%;
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 90%;
   max-width: 600px;
-  margin-left: 50%;
-  transform: translateX(-50%);
+  margin: 0;
+  z-index: 1;
+  background-color: transparent;
+  opacity: 1;
+}
+
+.dark-mode .welcome-message {
+  color: #ffffff;
 }
 
 .welcome-logo {
@@ -1435,67 +1581,125 @@ const sendEditedMessage = async () => {
   color: #888;
 }
 
+/* Remove the fadeIn animation */
+@keyframes fadeIn {
+  to {
+    opacity: 0.9;
+    transform: translateY(0);
+  }
+}
+
 /* Centered input styles */
 .input-box.centered-input {
-  position: fixed;
-  left: 60%;
-  top: 70%;
-  transform: translate(-50%, -50%);
-  width: 100%;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 90%;
   max-width: 800px;
-  background: transparent;
-  border: none;
-  padding: 0;
-  margin: 0 auto;
+  background: white;
+  border-radius: 24px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  height: auto;
+  padding: 12px 20px;
+  transition: all 0.3s ease;
+  z-index: 10;
+}
+
+.dark-mode .input-box.centered-input {
+  background: #2d2d2d;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
 .input-box.centered-input input {
   width: 100%;
-  padding: 16px 20px;
+  padding: 12px 16px;
   font-size: 1rem;
-  background: white;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  background: transparent;
   color: #333;
+  border: none;
+  outline: none;
 }
 
 .dark-mode .input-box.centered-input input {
-  background: #2d2d2d;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   color: white;
-  border: 1px solid #404040;
+}
+
+.input-box.centered-input input::placeholder {
+  color: #666;
+}
+
+.dark-mode .input-box.centered-input input::placeholder {
+  color: #888;
 }
 
 .input-box.centered-input button {
   position: absolute;
   right: 8px;
-  top: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   padding: 8px 16px;
-  background: #2d2d2d;
+  background: #007bff;
+  color: white;
+  border: none;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.dark-mode .input-box.centered-input button {
+  background: #4dabf7;
+  color: #1a1a1a;
+}
+
+.input-box.centered-input button:hover {
+  background: #0056b3;
+  transform: translateY(-50%) translateX(-2px);
+}
+
+.dark-mode .input-box.centered-input button:hover {
+  background: #66b5f8;
 }
 
 /* Responsive Styles */
-@media (max-width: 68px) {
-  .sidebar {
-    position: absolute;
-    left: -250px;
-  }
-  
-  .sidebar-collapsed {
-    left: 0;
-    width: 60px;
-  }
-  
-  .chat-container {
-    margin-left: 0 !important;
+@media (max-width: 768px) {
+  .welcome-message {
+    width: 95%;
+    padding: 15px;
   }
 
-  .welcome-message {
-    margin-top: 10vh;
+  .welcome-logo {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 15px;
   }
-  
+
+  .welcome-message h2 {
+    font-size: 1.5rem;
+  }
+
+  .welcome-message p {
+    font-size: 1rem;
+    margin-bottom: 20px;
+  }
+
   .input-box.centered-input {
-    width: 90%;
-    top: 55%;
+    width: 95%;
+    padding: 10px 16px;
+    bottom: 15px;
+  }
+
+  .input-box.centered-input input {
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+
+  .input-box.centered-input button {
+    padding: 6px 12px;
+    font-size: 0.9rem;
+  }
+
+  .messages {
+    padding-bottom: 160px; /* Increased from 120px to 160px for mobile */
   }
 }
 
@@ -1514,7 +1718,7 @@ const sendEditedMessage = async () => {
   border-bottom: 1px solid #333;
 }
 
-.mode-dropdown {
+.mode-selector select {
   padding: 8px 12px;
   border: 1px solid #ccc;
   border-radius: 4px;
@@ -1524,20 +1728,47 @@ const sendEditedMessage = async () => {
   cursor: pointer;
   outline: none;
   min-width: 150px;
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23333'%3e%3cpath d='M7 10l5 5 5-5z'/%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 16px;
+  padding-right: 32px;
 }
 
-.dark-mode .mode-dropdown {
+.dark-mode .mode-selector select {
   background-color: #2d2d2d;
-  color: white;
+  color: #ffffff;
   border-color: #404040;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3e%3cpath d='M7 10l5 5 5-5z'/%3e%3c/svg%3e");
 }
 
-.mode-dropdown:hover {
+.mode-selector select:hover {
   border-color: #007bff;
 }
 
-.dark-mode .mode-dropdown:hover {
-  border-color: #404040;
+.dark-mode .mode-selector select:hover {
+  border-color: #4dabf7;
+}
+
+.mode-selector select:focus {
+  border-color: #007bff;
+  box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+}
+
+.dark-mode .mode-selector select:focus {
+  border-color: #4dabf7;
+  box-shadow: 0 0 0 2px rgba(77, 171, 247, 0.25);
+}
+
+.mode-selector select option {
+  background-color: white;
+  color: #333;
+}
+
+.dark-mode .mode-selector select option {
+  background-color: #2d2d2d;
+  color: #ffffff;
 }
 
 /* Chat Header Styles */
@@ -1652,10 +1883,15 @@ const sendEditedMessage = async () => {
 .theory-text {
   white-space: pre-wrap;
   word-break: break-word;
+  color: #212529;
+}
+
+.dark-mode .theory-text {
+  color: #ffffff;
 }
 
 .code-block {
-  background: #1e1e1e;
+  background: #f8f9fa;
   border-radius: 4px;
   margin: 0.5rem 0;
   overflow: hidden;
@@ -1666,8 +1902,8 @@ const sendEditedMessage = async () => {
 }
 
 .code-header {
-  background: #333;
-  color: #fff;
+  background: #e9ecef;
+  color: #212529;
   padding: 0.5rem 1rem;
   font-size: 0.9em;
   font-family: monospace;
@@ -1678,6 +1914,7 @@ const sendEditedMessage = async () => {
 
 .dark-mode .code-header {
   background: #404040;
+  color: #ffffff;
 }
 
 .language-label {
@@ -1688,8 +1925,8 @@ const sendEditedMessage = async () => {
 
 .copy-button {
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  color: #212529;
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -1700,18 +1937,13 @@ const sendEditedMessage = async () => {
   transition: all 0.2s ease;
 }
 
-.copy-button:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.copy-icon {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-}
-
 .dark-mode .copy-button {
   border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.copy-button:hover {
+  background: rgba(0, 0, 0, 0.05);
 }
 
 .dark-mode .copy-button:hover {
@@ -1726,7 +1958,7 @@ const sendEditedMessage = async () => {
 
 .code-block code {
   font-family: 'Fira Code', monospace;
-  color: #d4d4d4;
+  color: #212529;
   font-size: 0.9em;
   line-height: 1.5;
 }
@@ -1866,5 +2098,274 @@ const sendEditedMessage = async () => {
 .dark-mode .edit-cancel-btn:hover {
   background: #5a6268;
   transform: translateY(-1px);
+}
+
+/* Thought Process Styles */
+.thought-process-container {
+  width: 100%;
+}
+
+.thought-process {
+  background-color: rgba(255, 255, 255, 0.9);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  transition: all 0.3s ease;
+  margin-bottom: 10px;
+}
+
+.dark-mode .thought-process {
+  background-color: rgba(45, 45, 45, 0.9);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+.thought-process-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background-color: rgba(245, 245, 245, 0.8);
+  border-bottom: 1px solid rgba(221, 221, 221, 0.5);
+}
+
+.dark-mode .thought-process-header {
+  background-color: rgba(51, 51, 51, 0.8);
+  border-bottom: 1px solid rgba(68, 68, 68, 0.5);
+}
+
+.thought-process-header span {
+  font-weight: 500;
+  color: #333;
+  font-size: 0.85em;
+}
+
+.dark-mode .thought-process-header span {
+  color: #fff;
+}
+
+.thought-process-content {
+  padding: 12px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.thought-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+  animation: slideIn 0.5s ease forwards;
+  opacity: 0;
+  transform: translateX(-10px);
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 0.9;
+    transform: translateX(0);
+  }
+}
+
+.step-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+.step-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: #007bff;
+}
+
+.dark-mode .step-icon svg {
+  fill: #4dabf7;
+}
+
+.step-text {
+  font-size: 0.8em;
+  color: #666;
+  line-height: 1.4;
+}
+
+.dark-mode .step-text {
+  color: #888;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 0.9;
+    transform: translateY(0);
+  }
+}
+
+/* Update Loading Container Styles */
+.loading-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+  margin-left: 20px;
+  width: calc(100% - 40px);
+  max-width: 800px;
+}
+
+/* Update Input Box Styles */
+.input-box {
+  display: flex;
+  padding: 16px;
+  border-top: 1px solid #ddd;
+  background: white;
+  transition: all 0.3s ease;
+  width: 100%;
+  margin: 0;
+  position: relative;
+  height: 80px;
+  box-sizing: border-box;
+  z-index: 10;
+}
+
+.dark-mode .input-box {
+  background: #1a1a1a;
+  border-top: 1px solid #333;
+}
+
+/* Update Centered Input Styles */
+.input-box.centered-input {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 90%;
+  max-width: 800px;
+  background: white;
+  border-radius: 24px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  height: auto;
+  padding: 12px 20px;
+  transition: all 0.3s ease;
+  z-index: 10;
+}
+
+/* New chat input position (centered vertically but below welcome message) */
+.input-box.centered-input:not(.has-messages) {
+  top: 60%;
+  transform: translate(-50%, -50%);
+}
+
+/* After first message input position (bottom) */
+.input-box.centered-input.has-messages {
+  bottom: 40px; /* Increased from 30px to 40px */
+  transform: translateX(-50%);
+}
+
+.dark-mode .input-box.centered-input {
+  background: #2d2d2d;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.input-box.centered-input input {
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 1rem;
+  background: transparent;
+  color: #333;
+  border: none;
+  outline: none;
+}
+
+.dark-mode .input-box.centered-input input {
+  color: white;
+}
+
+.input-box.centered-input input::placeholder {
+  color: #666;
+}
+
+.dark-mode .input-box.centered-input input::placeholder {
+  color: #888;
+}
+
+.input-box.centered-input button {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 8px 16px;
+  background: #007bff;
+  color: white;
+  border: none;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.dark-mode .input-box.centered-input button {
+  background: #4dabf7;
+  color: #1a1a1a;
+}
+
+.input-box.centered-input button:hover {
+  background: #0056b3;
+  transform: translateY(-50%) translateX(-2px);
+}
+
+.dark-mode .input-box.centered-input button:hover {
+  background: #66b5f8;
+}
+
+/* Update Messages Container Styles */
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  background-color: #e4e4f3;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  margin: 0;
+  position: relative;
+  min-height: 100%;
+  padding-bottom: 200px;
+  padding-top: 20px; /* Reduced from 40px to 20px */
+}
+
+.dark-mode .messages {
+  background-color: #1a1a1a;
+}
+
+/* Update Responsive Styles */
+@media (max-width: 768px) {
+  .input-box.centered-input {
+    width: 95%;
+    padding: 10px 16px;
+  }
+
+  .input-box.centered-input.has-messages {
+    bottom: 35px; /* Increased from 25px to 35px for mobile */
+  }
+
+  .input-box.centered-input input {
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+
+  .input-box.centered-input button {
+    padding: 6px 12px;
+    font-size: 0.9rem;
+  }
+
+  .messages {
+    padding-bottom: 160px; /* Increased from 120px to 160px for mobile */
+  }
 }
 </style>
