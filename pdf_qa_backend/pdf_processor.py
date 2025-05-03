@@ -4,6 +4,7 @@ from sentence_transformers import SentenceTransformer
 from chromadb import PersistentClient
 import tempfile
 
+
 # Load embedding model on CPU to avoid Metal GPU memory issues
 EMBED_MODEL = SentenceTransformer("all-MiniLM-L6-v2", device='cpu')
 
