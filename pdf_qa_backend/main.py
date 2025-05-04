@@ -1,6 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 import os
 import fitz  # PyMuPDF
 from pdf_processor import process_pdf, query_with_context, get_pdf_page, get_pdf_page_image
@@ -8,6 +8,8 @@ from ollama_client import ask_ollama
 import asyncio
 from typing import Dict
 import json
+import shutil
+import tempfile
 
 app = FastAPI()
 
@@ -24,12 +26,18 @@ active_requests: Dict[str, asyncio.Task] = {}
 
 @app.post("/upload/")
 async def upload_pdf(file: UploadFile = File(...)):
-    filepath = os.path.join(UPLOAD_DIR, file.filename)
-    with open(filepath, "wb") as f:
-        f.write(await file.read())
+    try:
+        filepath = os.path.join(UPLOAD_DIR, file.filename)
+        with open(filepath, "wb") as f:
+            f.write(await file.read())
 
-    process_pdf(filepath)
-    return {"status": "Uploaded and processed", "filename": file.filename}
+        process_pdf(filepath)
+        return {"status": "Uploaded and processed", "filename": file.filename}
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"error": f"Error processing PDF: {str(e)}"}
+        )
 
 @app.post("/ask/")
 async def ask_question(question: str = Form(...), request_id: str = Form(...)):
@@ -43,10 +51,20 @@ async def ask_question(question: str = Form(...), request_id: str = Form(...)):
     active_requests[request_id] = task
     
     try:
-        answer_parts, refs = await task
-        return {"answer": answer_parts, "references": refs}
+        answer_parts, refs, images, tables = await task
+        return {
+            "answer": answer_parts, 
+            "references": refs,
+            "images": images,
+            "tables": tables
+        }
     except asyncio.CancelledError:
         return {"status": "cancelled"}
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"error": f"Error processing question: {str(e)}"}
+        )
     finally:
         if request_id in active_requests:
             del active_requests[request_id]
@@ -67,6 +85,11 @@ async def chat_with_ai(message: str = Form(...), request_id: str = Form(...)):
         return {"response": response_parts}
     except asyncio.CancelledError:
         return {"status": "cancelled"}
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"error": f"Error processing AI chat: {str(e)}"}
+        )
     finally:
         if request_id in active_requests:
             del active_requests[request_id]
@@ -94,7 +117,10 @@ async def get_pdf_page_endpoint(filename: str, page_number: int):
             "file_name": filename
         }
     except Exception as e:
-        return {"error": str(e)}
+        return JSONResponse(
+            status_code=500,
+            content={"error": str(e)}
+        )
 
 @app.get("/get_pdf_page_image/{filename}/{page_number}")
 async def get_pdf_page_image_endpoint(filename: str, page_number: int, highlight_text: str = None):
@@ -108,12 +134,41 @@ async def get_pdf_page_image_endpoint(filename: str, page_number: int, highlight
             "X-Highlight-Rects": json.dumps(highlight_rects)
         })
     except Exception as e:
-        return {"error": str(e)}
+        return JSONResponse(
+            status_code=500,
+            content={"error": str(e)}
+        )
+
+@app.get("/get_image/{image_path:path}")
+async def get_image(image_path: str):
+    try:
+        # Ensure the image path is within the temp directory
+        temp_dir = tempfile.gettempdir()
+        if not image_path.startswith(temp_dir):
+            return JSONResponse(
+                status_code=400,
+                content={"error": "Invalid image path"}
+            )
+        
+        if not os.path.exists(image_path):
+            return JSONResponse(
+                status_code=404,
+                content={"error": "Image not found"}
+            )
+            
+        return FileResponse(image_path)
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"error": str(e)}
+        )
 
 async def process_question(question: str, request_id: str):
     try:
-        answer_parts, refs = query_with_context(question)
-        return answer_parts, refs
+        # Unpack all four values returned by query_with_context
+        answer_parts, refs, images, tables = query_with_context(question)
+
+        return answer_parts, refs, images, tables
     except asyncio.CancelledError:
         raise
     except Exception as e:
