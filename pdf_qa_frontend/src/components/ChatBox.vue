@@ -184,6 +184,25 @@
               {{ msg.text }}
             </template>
           </div>
+          
+          <!-- Display images if available -->
+          <div v-if="msg.images && msg.images.length > 0" class="message-images">
+            <div v-for="(image, index) in msg.images" :key="index" class="message-image">
+              <img :src="`http://127.0.0.1:8000/get_image/${encodeURIComponent(image.path)}`" 
+                   :alt="image.caption || 'Image'" 
+                   class="clickable-image" 
+                   @click="openImage(image.path)" />
+              <p v-if="image.caption" class="image-caption">{{ image.caption }}</p>
+            </div>
+          </div>
+          
+          <!-- Display tables if available -->
+          <div v-if="msg.tables && msg.tables.length > 0" class="message-tables">
+            <div v-for="(table, index) in msg.tables" :key="index" class="message-table">
+              <pre class="table-content">{{ table }}</pre>
+            </div>
+          </div>
+          
           <!-- Only show sources for PDF mode responses -->
           <div v-if="msg.references && msg.references.length > 0 && chatMode === 'pdf'" class="sources">
             <div 
@@ -301,6 +320,16 @@
       @close="closePdfViewer"
     />
 
+    <!-- Add image viewer modal -->
+    <div v-if="showImageModal" class="modal-overlay" @click="closeImageModal">
+      <div class="image-modal-content" @click.stop>
+        <img :src="`http://127.0.0.1:8000/get_image/${encodeURIComponent(currentImage)}`" 
+             :alt="'Full size image'"
+             class="modal-image"
+        />
+        <button class="close-modal-btn" @click="closeImageModal">×</button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -602,11 +631,13 @@ const sendMessage = async () => {
       generatingResponseInterval.value = null
     }
 
-    // Add the response to the chat
+    // Add the response to the chat with images and tables
     currentChat.value.messages.push({
       sender: 'bot',
       text: chatMode.value === 'pdf' ? response.data.answer : response.data.response,
-      references: chatMode.value === 'pdf' ? response.data.references : []
+      references: chatMode.value === 'pdf' ? response.data.references : [],
+      images: chatMode.value === 'pdf' ? response.data.images : [],
+      tables: chatMode.value === 'pdf' ? response.data.tables : []
     });
     
     scrollToBottom();
@@ -805,7 +836,9 @@ const sendEditedMessage = async () => {
     const newBotMessage = {
       sender: 'bot',
       text: chatMode.value === 'pdf' ? response.data.answer : response.data.response,
-      references: chatMode.value === 'pdf' ? response.data.references : []
+      references: chatMode.value === 'pdf' ? response.data.references : [],
+      images: chatMode.value === 'pdf' ? response.data.images : [],
+      tables: chatMode.value === 'pdf' ? response.data.tables : []
     }
 
     // Insert the new bot message right after the edited question
@@ -836,6 +869,21 @@ const sendEditedMessage = async () => {
     isRequestInProgress.value = false
     scrollToBottom()
   }
+}
+
+// Add new refs for image modal
+const showImageModal = ref(false)
+const currentImage = ref('')
+
+// Add new functions for image handling
+const openImage = (imagePath) => {
+  currentImage.value = imagePath
+  showImageModal.value = true
+}
+
+const closeImageModal = () => {
+  showImageModal.value = false
+  currentImage.value = ''
 }
 </script>
 
@@ -2367,5 +2415,111 @@ const sendEditedMessage = async () => {
   .messages {
     padding-bottom: 160px; /* Increased from 120px to 160px for mobile */
   }
+}
+
+/* Add new styles for images and tables */
+.message-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.message-image {
+  max-width: 300px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.clickable-image {
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.clickable-image:hover {
+  transform: scale(1.02);
+}
+
+.image-caption {
+  margin-top: 5px;
+  font-size: 0.9em;
+  color: #666;
+  text-align: center;
+}
+
+.dark-mode .image-caption {
+  color: #aaa;
+}
+
+.message-tables {
+  margin-top: 10px;
+}
+
+.message-table {
+  background: #f8f9fa;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  overflow-x: auto;
+}
+
+.dark-mode .message-table {
+  background: #2d2d2d;
+}
+
+.table-content {
+  white-space: pre;
+  font-family: monospace;
+  margin: 0;
+  color: #212529;
+}
+
+.dark-mode .table-content {
+  color: #ffffff;
+}
+
+/* Image modal styles */
+.image-modal-content {
+  position: relative;
+  max-width: 90vw;
+  max-height: 90vh;
+  background: white;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.dark-mode .image-modal-content {
+  background: #2d2d2d;
+}
+
+.modal-image {
+  max-width: 100%;
+  max-height: 90vh;
+  object-fit: contain;
+}
+
+.close-modal-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(0, 0, 0, 0.5);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.close-modal-btn:hover {
+  background: rgba(0, 0, 0, 0.7);
 }
 </style>
