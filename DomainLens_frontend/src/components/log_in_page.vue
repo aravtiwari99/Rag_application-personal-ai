@@ -51,8 +51,13 @@ export default {
 
         if (response.ok) {
           const data = await response.json();
-          alert('Login successful! Redirecting to chat...');
-          this.$router.push('/chat');
+          alert('Login successful!');
+          // Redirect based on designation
+          if (this.designation === 'manager') {
+            this.$router.push('/manager');
+          } else {
+            this.$router.push('/other-user');
+          }
         } else {
           const errorData = await response.json();
           this.errorMessage = errorData.detail || 'Login failed.';
@@ -82,17 +87,13 @@ export default {
   margin-bottom: 20px;
 }
 .login-container form div {
-  margin-bottom: 15px;
+  margin-bottom: 20px;
 }
 .login-container label {
   display: block;
   margin-bottom: 5px;
 }
-.login-container input {
-  width: 100%;
-  padding: 8px;
-  box-sizing: border-box;
-}
+.login-container input,
 .login-container select {
   width: 100%;
   padding: 8px;
@@ -112,7 +113,7 @@ export default {
 }
 .login-container p {
   text-align: center;
-  margin-top: 15px;
+  margin-top: 20px;
 }
 .login-container a {
   color: #007bff;
