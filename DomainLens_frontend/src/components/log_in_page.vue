@@ -25,6 +25,8 @@
 </template>
 
 <script>
+
+import { useUserStore } from '../stores/userStore'; // Import the Pinia store
 export default {
   data() {
     return {
@@ -52,11 +54,24 @@ export default {
         if (response.ok) {
           const data = await response.json();
           alert('Login successful!');
-          // Redirect based on designation
-          if (this.designation === 'manager') {
-            this.$router.push('/manager');
+          const userResponse = await fetch('http://127.0.0.1:8000/users/me', {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${data.access_token}` // Include the access token
+            }
+          });
+          if (userResponse.ok) {
+            const userData = await userResponse.json();
+            const userStore = useUserStore();
+            userStore.setUser(userData); // Store user data in Pinia store
+            // Redirect based on designation
+            if (this.designation === 'manager') {
+              this.$router.push('/manager');
+            } else {
+              this.$router.push('/other-user');
+            }
           } else {
-            this.$router.push('/other-user');
+            this.errorMessage = 'Failed to fetch user data.';
           }
         } else {
           const errorData = await response.json();

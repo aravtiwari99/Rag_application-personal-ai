@@ -353,12 +353,14 @@
   
   <script setup>
   import { ref, watch, nextTick, onMounted, computed } from 'vue'
+  import { useUserStore } from '../stores/userStore';
   import axios from 'axios'
   import PdfViewer from './PdfViewer.vue'
   import { v4 as uuidv4 } from 'uuid'
   import { useRouter } from 'vue-router';
   
   const router = useRouter();
+  const userStore = useUserStore();
   
   // Custom directive to handle clicks outside an element
   const vClickOutside = {
@@ -619,7 +621,8 @@
         
         response = await axios.post('http://127.0.0.1:8000/ask/', new URLSearchParams({
           question: messageText,
-          request_id: Date.now().toString()
+          request_id: Date.now().toString(),
+          user_id:userStore.user ? userStore.user.id : null
         }), {
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded'
