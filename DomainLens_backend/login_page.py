@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from datetime import timedelta
 
+from models import User
 from database import get_db, SessionLocal
 from auth_utils import (
     SECRET_KEY,
@@ -11,7 +12,8 @@ from auth_utils import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     create_access_token,
     verify_password,
-    oauth2_scheme
+    oauth2_scheme,
+    get_current_user  # Import the get_current_user function
 )
 
 router = APIRouter()
@@ -24,6 +26,12 @@ class UserLogin(BaseModel):
     email: str
     password: str
     designation: str
+
+class CurrentUser(BaseModel):
+    id:int
+    full_name:str
+    designation:str
+    email:str
 
 def get_user(db: Session, email: str):
     # This should be your actual user model import
@@ -66,3 +74,8 @@ async def login_for_access_token(
     )
     
     return {"access_token": access_token, "token_type": "bearer"}
+
+# New endpoint to get the current user
+@router.get("/users/me", response_model=CurrentUser)  # Adjust the response model as needed
+async def read_users_me(current_user: User = Depends(get_current_user)):
+    return current_user  # Return the current user details

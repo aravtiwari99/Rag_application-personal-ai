@@ -1,5 +1,8 @@
+from datetime import datetime
 import os
+from fastapi import Depends
 import fitz  # PyMuPDF
+from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
 from chromadb import PersistentClient
 import tempfile
@@ -7,7 +10,9 @@ import re
 from PIL import Image
 import io
 import json
+from models import PDF, UserPDF
 from ollama_client import ask_ollama
+from database import get_db, SessionLocal
 
 # Load embedding model on CPU to avoid Metal GPU memory issues
 EMBED_MODEL = SentenceTransformer("all-MiniLM-L6-v2", device='cpu')
@@ -18,6 +23,13 @@ os.makedirs(CHROMA_DIR, exist_ok=True)
 
 chroma_client = PersistentClient(path=CHROMA_DIR)
 collection = chroma_client.get_or_create_collection("pdf_chunks")
+
+def get_user_pdf_ids(user_id: int):
+    """Get a list of PDF IDs that the user has access to."""
+    with SessionLocal() as db:
+        user_pdfs = db.query(UserPDF.pdf_id).filter(UserPDF.user_id == user_id).all()
+        return [pdf_id for (pdf_id,) in user_pdfs]  # Unpack the list of tuples
+
 
 def is_logo_or_watermark(image, caption=None):
     """Determine if an image is likely a logo or watermark based on its dimensions, content, and caption."""
@@ -46,11 +58,23 @@ def is_logo_or_watermark(image, caption=None):
 
     return False
 
-def process_pdf(filepath):
+def process_pdf(filepath, db: Session = Depends(get_db)):
     doc = fitz.open(filepath)
     filename = os.path.basename(filepath)
 
     print(f"[INFO] Processing PDF: {filename} with {len(doc)} pages")
+    # Create a new PDF record in the database
+    pdf_record = PDF(
+        file_name=filename,
+        title=filename,  # You can modify this to extract a title from the PDF if needed
+        uploaded_at=datetime.now().isoformat()  # Store the current timestamp
+    )
+    try:
+        db.add(pdf_record)
+        db.commit()  # Commit the transaction to save the record
+    except Exception as e:
+        print(f"Error while adding PDF record: {e}")
+        db.rollback()  # Rollback the session in case of error
 
     current_topic = ""  # Track the current topic
     topic_images = []  # Store images and tables for the current topic
@@ -139,7 +163,12 @@ def store_topic_in_database(topic, images, filename, page=None):
     )
     print(f"[OK] Stored topic: {topic[:30]}...")
 
-def query_with_context(question):
+def query_with_context(question, user_id):
+     # Get the list of PDF IDs the user has access to
+    user_pdfs = get_user_pdf_ids(user_id)
+    if not user_pdfs:
+        return "No content found for your access level.", [], [], []
+
     question_vec = EMBED_MODEL.encode(question).tolist()
 
     results = collection.query(
@@ -162,6 +191,9 @@ def query_with_context(question):
         # Handle missing 'page' field gracefully
         page = meta.get('page', 'Unknown')
         ref = f"{meta['source']} - Page {page}"
+         # Check if the PDF is in the user's allowed list
+        if meta['source'] not in user_pdfs:
+            continue  
         if ref not in seen:
             refs.append(ref)
             seen.add(ref)
