@@ -60,11 +60,24 @@ export default {
               'Authorization': `Bearer ${data.access_token}` // Include the access token
             }
           });
+          console.log(userResponse)
+          if (!userResponse.ok) {
+    const errorData = await userResponse.json();
+    console.error('Error fetching user data:', errorData);
+    this.errorMessage = errorData.detail || 'Failed to fetch user data.';
+    return;
+  }
           if (userResponse.ok) {
             const userData = await userResponse.json();
+            console.log(
+              'user data',userData
+            )
             const userStore = useUserStore();
             userStore.setUser(userData); // Store user data in Pinia store
+            console.log('User  store state:', userStore.$state);
             // Redirect based on designation
+            console.log('Designation:', this.designation);
+   
             if (this.designation === 'manager') {
               this.$router.push('/manager');
             } else {
@@ -74,10 +87,13 @@ export default {
             this.errorMessage = 'Failed to fetch user data.';
           }
         } else {
+          
+   
           const errorData = await response.json();
           this.errorMessage = errorData.detail || 'Login failed.';
         }
       } catch (error) {
+        console.error('Login error');
         this.errorMessage = 'An error occurred during login.';
       }
     },
