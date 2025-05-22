@@ -1,7 +1,6 @@
 import ollama
 import re
 import base64
-
 def ask_ollama(question, context=None, image_base64=None, model="llama3"):
     """
     Query Ollama with optional context and image attachment
@@ -70,7 +69,6 @@ Answer:"""
             model=model,
             messages=messages
         )
-
         content = response['message']['content']
         
         # Split the response into theory and code parts
@@ -100,7 +98,6 @@ Answer:"""
             parts.append({"type": "theory", "content": remaining_text})
         
         return parts
-
     except Exception as e:
         print(f"Error in ask_ollama: {str(e)}")
         return [{"type": "error", "content": f"Error processing request: {str(e)}"}]
