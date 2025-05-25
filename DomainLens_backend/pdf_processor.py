@@ -139,21 +139,64 @@ def store_topic_in_database(topic, images, filename, page=None):
     )
     print(f"[OK] Stored topic: {topic[:30]}...")
 
-def query_with_context(question):
+def query_with_context(question, allowed_filenames=None): # Add allowed_filenames parameter
     question_vec = EMBED_MODEL.encode(question).tolist()
 
-    results = collection.query(
-        query_embeddings=[question_vec],
-        n_results=5
-    )
+    query_params = {
+        "query_embeddings": [question_vec],
+        "n_results": 10 # Increased n_results to get more documents to filter from
+    }
+
+    # If allowed_filenames is provided, add a where clause to the query
+    if allowed_filenames:
+        # Ensure allowed_filenames is a list of strings
+        if not isinstance(allowed_filenames, list) or not all(isinstance(fn, str) for fn in allowed_filenames):
+            # Handle error or default behavior if allowed_filenames is not as expected
+            # For now, let's proceed without filtering if the format is incorrect, or raise an error
+            print("[WARNING] allowed_filenames is not a list of strings. Proceeding without filtering by filename.")
+        else:
+            # ChromaDB expects a $in operator for list containment in the where clause
+            # However, simple equality for 'source' might be what's intended if filtering by specific files.
+            # If 'source' can be one of many, then a more complex filter might be needed.
+            # For now, assuming 'source' should be in the list of allowed_filenames.
+            # This requires ChromaDB to support $in or similar, or iterating post-query.
+            # Let's try with a simple filter if possible, or filter after fetching.
+            # ChromaDB's where filter for "source" in a list of allowed_filenames:
+            # query_params["where"] = {"source": {"$in": allowed_filenames}}
+            # However, the direct $in operator might not be supported in all Chroma versions/setups as expected.
+            # A common way is to fetch more results and filter them in Python.
+            pass # We will filter after fetching results
+
+    results = collection.query(**query_params)
 
     if not results["documents"] or not results["documents"][0]:
         return "I couldn't find relevant info in the documents.", [], [], []
 
     documents = results['documents'][0]
     metadatas = results['metadatas'][0]
+    ids = results['ids'][0] # Get ids as well for potential use
 
-    combined_context = "\n\n".join(documents)
+    filtered_documents = []
+    filtered_metadatas = []
+
+    if allowed_filenames:
+        for i, meta in enumerate(metadatas):
+            if meta.get('source') in allowed_filenames:
+                filtered_documents.append(documents[i])
+                filtered_metadatas.append(metadatas[i])
+        
+        if not filtered_documents:
+            return "I couldn't find relevant info in the allowed documents for you.", [], [], []
+        
+        documents = filtered_documents
+        metadatas = filtered_metadatas
+    
+    # Limit to top 5 after filtering
+    documents = documents[:5]
+    metadatas = metadatas[:5]
+
+
+    combined_context = "\\n\\n".join(documents)
 
     refs = []
     images = []
