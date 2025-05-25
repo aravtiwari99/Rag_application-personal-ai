@@ -1,8 +1,0 @@
-fastapi
-uvicorn
-pymupdf
-chromadb
-sentence-transformers
-python-multipart
-requests
-PyPDF2
