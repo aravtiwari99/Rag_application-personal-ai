@@ -67,6 +67,12 @@
           </div>
           <span v-if="sidebarOpen" class="profile-text">{{ userStore.user?.full_name || 'My Profile' }}</span>
           <div v-if="showProfileMenu && sidebarOpen" class="profile-menu">
+            
+            <div v-for="user in pendingRequests" :key="user.id" class="profile-menu-item">
+              <span>{{ user.full_name }} ({{ user.email }})</span>
+              <button @click="approveUser(user.id)">Approve</button>
+              <button @click="rejectUser(user.id)">Reject</button>
+            </div>
             <div class="profile-menu-item" @click.stop="toggleTheme">
               <svg viewBox="0 0 24 24">
                 <path v-if="isDarkMode" d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 7-8.313-12.454z"/>
@@ -139,24 +145,47 @@
         
         <div class="messages" ref="messagesContainer">
           <div v-for="(msg, index) in currentChat.messages" :key="index" :class="['message', msg.sender]">
-            <template v-if="msg.sender === 'bot' && Array.isArray(msg.text)">
-              <div v-for="(part, partIndex) in msg.text" :key="partIndex" class="message-part">
-                <div v-if="part.type === 'theory'" class="theory-text">{{ part.content }}</div>
-                <div v-else-if="part.type === 'code'" class="code-block">
-                  <div class="code-header">
-                    <span class="language-label">{{ part.language }}</span>
-                    <button class="copy-button" @click="copyCode(part.content)">
-                      <svg viewBox="0 0 24 24" class="copy-icon">
-                        <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-                      </svg>
-                      Copy
-                    </button>
-                  </div>
-                  <pre><code>{{ part.content }}</code></pre>
-                </div>
-              </div>
-            </template>
-            <div v-else class="text">
+              <!-- Handle bot and ai messages -->
+  <template v-if="msg.sender === 'bot' || msg.sender === 'ai'">
+    <!-- If msg.text is an array -->
+    <template v-if="Array.isArray(msg.text)">
+      <div v-for="(part, partIndex) in msg.text" :key="partIndex" class="message-part">
+        <div v-if="part.type === 'theory'" class="theory-text">{{ part.content }}</div>
+        <div v-else-if="part.type === 'code'" class="code-block">
+          <div class="code-header">
+            <span class="language-label">{{ part.language }}</span>
+            <button class="copy-button" @click="copyCode(part.content)">
+              <svg viewBox="0 0 24 24" class="copy-icon">
+                <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+              </svg>
+              Copy
+            </button>
+          </div>
+          <pre><code>{{ part.content }}</code></pre>
+        </div>
+      </div>
+    </template>
+    <!-- If msg.text is plain text -->
+    <template v-else>
+      <div v-for="(part, partIndex) in parseText(msg.text)" :key="partIndex" class="message-part">
+        <div v-if="part.type === 'theory'" class="theory-text">{{ part.content }}</div>
+        <div v-else-if="part.type === 'code'" class="code-block">
+          <div class="code-header">
+            <span class="language-label">{{ part.language }}</span>
+            <button class="copy-button" @click="copyCode(part.content)">
+              <svg viewBox="0 0 24 24" class="copy-icon">
+                <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+              </svg>
+              Copy
+            </button>
+          </div>
+          <pre><code>{{ part.content }}</code></pre>
+        </div>
+      </div>
+    </template>
+  </template>
+
+            <div v-else  class="text">
               <template v-if="msg.sender === 'user'">
                 <div v-if="editingMessageIndex === index" class="edit-container">
                   <input 
@@ -216,7 +245,7 @@
             </div>
             
             <!-- Add thought process after bot message -->
-            <div v-if="msg.sender === 'bot' && isRequestInProgress && index === currentChat.messages.length - 1" class="thought-process-container">
+            <div v-if="(msg.sender === 'bot' || msg.sender==='ai') && isRequestInProgress && index === currentChat.messages.length - 1" class="thought-process-container">
               <div class="thought-process">
                 <div class="thought-process-header">
                   <span>Thought Process</span>
@@ -332,15 +361,24 @@
         </div>
       </div>
     </div>
+    <div>
+      <button @click="logout">Logout</button>
+    </div>
   </template>
   
   <script setup>
   import { ref, watch, nextTick, onMounted, computed } from 'vue'
   import { useUserStore } from '../stores/userStore';
+  import { useChatStore } from '../stores/ChatStore';
   import axios from 'axios'
   import PdfViewer from './PdfViewer.vue'
   import { v4 as uuidv4 } from 'uuid'
+  import { useRouter } from 'vue-router';
+  
+  const router = useRouter();
   const userStore = useUserStore();
+  const chatStore = useChatStore();
+  
   // Custom directive to handle clicks outside an element
   const vClickOutside = {
     mounted(el, binding) {
@@ -396,6 +434,21 @@
   const toggleProfileMenu = () => {
     showProfileMenu.value = !showProfileMenu.value
   }
+
+  const parseText = (text) => {
+  try {
+    // Attempt to parse the text as JSON
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) {
+      return parsed; // Return the parsed array if valid
+    }
+  } catch (e) {
+    console.warn('Failed to parse text as JSON:', e);
+  }
+
+  // Fallback: Treat the entire text as a single "theory" block
+  return [{ type: 'theory', content: text }];
+};
   
   const closeProfileMenu = () => {
     showProfileMenu.value = false
@@ -413,11 +466,7 @@
   }
   
   const logout = () => {
-    if (confirm("Are you sure you want to logout?")) {
-      alert("You have been logged out")
-      closeProfileMenu()
-      window.location.href = '/';
-    }
+    router.push('/');
   }
   
   const closeSidebarOnMobile = () => {
@@ -426,26 +475,52 @@
     }
   }
   
-  const startNewChat = () => {
-    const newChat = { messages: [], name: 'New Chat', lastUsed: Date.now() }
-    chatHistory.value.unshift(newChat) // Add new chat at the beginning
-    currentChatIndex.value = 0
-    currentChat.value = newChat
-    userInput.value = ''
+  // const startNewChat = () => {
+  //   const newChat = { messages: [], name: 'New Chat', lastUsed: Date.now() }
+  //   chatHistory.value.unshift(newChat) // Add new chat at the beginning
+  //   currentChatIndex.value = 0
+  //   currentChat.value = newChat
+  //   userInput.value = ''
+  //   nextTick(() => {
+  //     inputField.value.focus()
+  //   })
+  // }
+
+  const startNewChat = async () => {
+  const newChatName = 'New Chat'; // You can customize this as needed
+  const newChat = await chatStore.createNewChat(newChatName); // Create new chat in the store
+  if (newChat) {
+    chatHistory.value.unshift(newChat); // Add new chat to chatHistory
+    currentChatIndex.value = 0; // Set the current chat index to the new chat
+    currentChat.value = newChat; // Set the current chat to the new chat
+    userInput.value = ''; // Clear the input field
     nextTick(() => {
-      inputField.value.focus()
-    })
+      inputField.value.focus(); // Focus on the input field
+    });
   }
+};
+
   
-  const loadChat = (index) => {
-    currentChatIndex.value = index
-    currentChat.value = chatHistory.value[index]
-    // Update last used timestamp
-    chatHistory.value[index].lastUsed = Date.now()
-    scrollToBottom()
-    closeSidebarOnMobile()
-    showChatMenu.value = -1
-  }
+  // const loadChat = (index) => {
+  //   currentChatIndex.value = index
+  //   currentChat.value = chatHistory.value[index]
+  //   // Update last used timestamp
+  //   chatHistory.value[index].lastUsed = Date.now()
+  //   scrollToBottom()
+  //   closeSidebarOnMobile()
+  //   showChatMenu.value = -1
+  // }
+
+  const loadChat = async (index) => {
+  const selectedChat = sortedChatHistory.value[index]; // Get the selected chat
+  await chatStore.selectChat(selectedChat.id); // Call the action to select the chat and fetch messages
+  currentChatIndex.value = index; // Update the current chat index
+  currentChat.value = selectedChat; 
+  scrollToBottom(); // Scroll to the bottom of the messages
+  closeSidebarOnMobile(); // Close the sidebar on mobile
+  showChatMenu.value = -1; // Close the chat menu
+};
+
   
   const toggleChatMenu = (index) => {
     showChatMenu.value = showChatMenu.value === index ? -1 : index
@@ -580,6 +655,7 @@
     scrollToBottom();
   
     const messageText = userInput.value;
+    const currentChatId = chatStore.activeChatId; 
     userInput.value = '';
     loading.value = true;
     isRequestInProgress.value = true;
@@ -605,7 +681,8 @@
         response = await axios.post('http://127.0.0.1:8000/ask/', new URLSearchParams({
           question: messageText,
           request_id: Date.now().toString(),
-          user_id:userStore.user ? userStore.user.id : null
+          user_id:userStore.user ? userStore.user.id : null,
+          chat_id: currentChatId
         }), {
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded'
@@ -690,7 +767,15 @@
   }
   
   // Load chat history from localStorage on mount
-  onMounted(() => {
+  onMounted(async () => {
+    // Fetch chat history from the backend when the component is mounted
+    await chatStore.fetchChats();
+    console.log('Fetched chats:', chatStore.chats);
+    // Automatically select the first chat if available
+    if (chatStore.chats.length > 0) {
+      chatStore.selectChat(chatStore.chats[0].id);
+    }
+  
     const savedHistory = localStorage.getItem('chatHistory')
     if (savedHistory) {
       chatHistory.value = JSON.parse(savedHistory)
@@ -704,6 +789,12 @@
       currentChat.value = chatHistory.value[0]
       scrollToBottom()
     }
+    chatHistory.value = [...chatStore.chats]; 
+    currentChatIndex.value = 0
+      currentChat.value = chatHistory.value[0]
+      scrollToBottom()
+
+    console.log('Loaded chatHistory:', chatHistory.value)
     
     // Load theme preference
     const savedTheme = localStorage.getItem('darkMode')
@@ -723,6 +814,15 @@
   watch(chatHistory, (newHistory) => {
     localStorage.setItem('chatHistory', JSON.stringify(newHistory))
   }, { deep: true })
+  
+  watch(
+    () => chatStore.currentChat,
+    (newChat) => {
+      // Update the current chat when it changes in the store
+      currentChat.value = newChat;
+    },
+    { immediate: true }
+  );
   
   const toggleTopProfileMenu = () => {
     showTopProfileMenu.value = !showTopProfileMenu.value
@@ -825,6 +925,11 @@
             'Content-Type': 'application/x-www-form-urlencoded'
           }
         })
+            // After the question is stored, add the user's message to the active chat in the store
+    chatStore.addUserMessageToActiveChat(messageText); // Store the user's message in the chat store
+    // Now, add the bot's response to the chat store
+    chatStore.addBotMessageToActiveChat(response.data); // Assuming this method exists to add the bot's response
+
       } else {
         response = await axios.post('http://127.0.0.1:8000/chat_with_ai/', new URLSearchParams({
           message: messageText,
@@ -889,6 +994,46 @@
     showImageModal.value = false
     currentImage.value = ''
   }
+
+  // Add new refs for user stats
+  const activeUsers = ref(0);
+  const approvedUsers = ref(0);
+  const pendingRequests = ref([]);
+
+  // Add new functions for user stats
+  const fetchUserStats = async () => {
+    try {
+      const response = await axios.get('http://127.0.0.1:8000/manager/user-stats');
+      activeUsers.value = response.data.active_users;
+      approvedUsers.value = response.data.approved_users;
+      pendingRequests.value = response.data.pending_requests;
+    } catch (error) {
+      console.error('Error fetching user stats:', error);
+    }
+  };
+
+  const approveUser = async (userId) => {
+    try {
+      await axios.post(`http://127.0.0.1:8000/manager/approve/${userId}`);
+      fetchUserStats();
+    } catch (error) {
+      console.error('Error approving user:', error);
+    }
+  };
+
+  const rejectUser = async (userId) => {
+    try {
+      await axios.post(`http://127.0.0.1:8000/manager/reject/${userId}`);
+      fetchUserStats();
+    } catch (error) {
+      console.error('Error rejecting user:', error);
+    }
+  };
+
+  // Fetch user stats on mount
+  onMounted(() => {
+    fetchUserStats();
+  });
   </script>
   
   <style scoped>
@@ -1715,7 +1860,7 @@
       width: 60px;
       height: 60px;
       margin-bottom: 15px;
-    }
+       }
   
     .welcome-message h2 {
       font-size: 1.5rem;
